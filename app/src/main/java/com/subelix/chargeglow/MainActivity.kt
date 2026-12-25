@@ -20,8 +20,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: SharedPreferences
-    private lateinit var overlayRowStatus: TextView
-    private lateinit var notifRowStatus: TextView
+    private var showingSettings = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,6 +30,150 @@ class MainActivity : AppCompatActivity() {
         window.navigationBarColor = Color.parseColor("#070C0E")
         WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = false
 
+        renderHome()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!showingSettings) renderHome()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (showingSettings) {
+            renderHome()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
+    private fun renderHome() {
+        showingSettings = false
+        val overlayOk = Settings.canDrawOverlays(this)
+        val notifOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else true
+        val allReady = overlayOk && notifOk
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#070C0E"))
+            setPadding(64, 72, 64, 72)
+        }
+
+        // Top bar: App name + subtle Settings button
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val appName = TextView(this).apply {
+            text = "ChargeGlow"
+            textSize = 20f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(Color.parseColor("#E6EEF2"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val settingsBtn = TextView(this).apply {
+            text = "Settings"
+            textSize = 15f
+            setTextColor(Color.parseColor("#9EB3BE"))
+            setPadding(32, 20, 32, 20)
+            background = roundedBox("#111A1E", 24f)
+            setOnClickListener { renderSettings() }
+        }
+        topBar.addView(appName)
+        topBar.addView(settingsBtn)
+        root.addView(topBar)
+
+        // Hero Status (largest element = clear hierarchy)
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        }
+
+        val statusTitle = TextView(this).apply {
+            text = if (allReady) "Active" else "Setup Needed"
+            textSize = 44f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+        val statusSub = TextView(this).apply {
+            text = if (allReady) {
+                "Always-on charging overlay is ready"
+            } else {
+                "Grant the missing permission below"
+            }
+            textSize = 16f
+            setTextColor(Color.parseColor("#8FA3AD"))
+            gravity = Gravity.CENTER
+            setPadding(0, 16, 0, 56)
+        }
+        hero.addView(statusTitle)
+        hero.addView(statusSub)
+
+        // Show permission action rows ONLY if missing (keeps home screen clean)
+        if (!overlayOk) {
+            hero.addView(actionRow("Display Over Other Apps", "Tap to grant") {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            })
+        }
+        if (!notifOk) {
+            hero.addView(actionRow("Notifications", "Tap to grant") {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+                }
+            })
+        }
+
+        root.addView(hero)
+
+        // Single primary accent button + one quiet secondary action
+        val testBtn = makePrimaryButton("Test Charging Overlay") {
+            if (allReady) {
+                ContextCompat.startForegroundService(
+                    this,
+                    Intent(this, PowerMonitorService::class.java).apply {
+                        action = PowerMonitorService.ACTION_TEST_OVERLAY
+                    }
+                )
+            } else {
+                Toast.makeText(this, "Grant required permissions first", Toast.LENGTH_SHORT).show()
+            }
+        }
+        root.addView(testBtn)
+
+        val restartBtn = TextView(this).apply {
+            text = "Restart Background Service"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#8FA3AD"))
+            setPadding(0, 36, 0, 12)
+            setOnClickListener {
+                ContextCompat.startForegroundService(
+                    this,
+                    Intent(this, PowerMonitorService::class.java)
+                )
+                Toast.makeText(context, "Service restarted", Toast.LENGTH_SHORT).show()
+            }
+        }
+        root.addView(restartBtn)
+
+        setContentView(root)
+    }
+
+    private fun renderSettings() {
+        showingSettings = true
+
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Color.parseColor("#070C0E"))
             isFillViewport = true
@@ -38,51 +181,40 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(52, 80, 52, 80)
+            setPadding(64, 72, 64, 80)
         }
 
-        val title = TextView(this).apply {
-            text = "ChargeGlow"
-            textSize = 32f
+        // Top bar with Back button
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 56)
+        }
+        val backBtn = TextView(this).apply {
+            text = "← Back"
+            textSize = 15f
+            setTextColor(Color.parseColor("#E6EEF2"))
+            setPadding(28, 18, 28, 18)
+            background = roundedBox("#111A1E", 24f)
+            setOnClickListener { renderHome() }
+        }
+        val heading = TextView(this).apply {
+            text = "Settings"
+            textSize = 26f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             setTextColor(Color.WHITE)
+            setPadding(36, 0, 0, 0)
         }
-        val subtitle = TextView(this).apply {
-            text = "Charging Overlay & Voice Engine"
-            textSize = 14f
-            setTextColor(Color.parseColor("#7CEFD0"))
-            setPadding(0, 4, 0, 48)
-        }
-        root.addView(title)
-        root.addView(subtitle)
+        topBar.addView(backBtn)
+        topBar.addView(heading)
+        root.addView(topBar)
 
-        root.addView(sectionLabel("PERMISSIONS"))
-        overlayRowStatus = TextView(this)
-        root.addView(permissionCard("Display Over Other Apps", overlayRowStatus) {
-            if (!Settings.canDrawOverlays(this)) {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                )
-            }
-        })
-
-        notifRowStatus = TextView(this)
-        root.addView(permissionCard("Notifications (Always-On)", notifRowStatus) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
-            }
-        })
-
-        root.addView(sectionLabel("SETTINGS"))
-        val settingsCard = makeCard()
-
-        val durationLabel = settingTitle("Overlay duration: ${prefs.getInt(PowerMonitorService.KEY_DURATION_SEC, 3)}s")
+        // Duration Slider
+        val durationLabel = sectionTitle("Overlay duration: ${prefs.getInt(PowerMonitorService.KEY_DURATION_SEC, 3)}s")
         val durationBar = SeekBar(this).apply {
             max = 8
             progress = (prefs.getInt(PowerMonitorService.KEY_DURATION_SEC, 3) - 2).coerceIn(0, 8)
+            setPadding(0, 24, 0, 48)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     val sec = p + 2
@@ -93,15 +225,15 @@ class MainActivity : AppCompatActivity() {
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
-        settingsCard.addView(durationLabel)
-        settingsCard.addView(durationBar)
+        root.addView(durationLabel)
+        root.addView(durationBar)
 
-        val sizeLabel = settingTitle("Battery size: ${prefs.getInt(PowerMonitorService.KEY_BATTERY_SCALE, 105)}%").apply {
-            setPadding(0, 28, 0, 8)
-        }
+        // Battery Size Slider
+        val sizeLabel = sectionTitle("Battery size: ${prefs.getInt(PowerMonitorService.KEY_BATTERY_SCALE, 105)}%")
         val sizeBar = SeekBar(this).apply {
             max = 60
             progress = (prefs.getInt(PowerMonitorService.KEY_BATTERY_SCALE, 105) - 60).coerceIn(0, 60)
+            setPadding(0, 24, 0, 56)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     val pct = p + 60
@@ -112,143 +244,101 @@ class MainActivity : AppCompatActivity() {
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
-        settingsCard.addView(sizeLabel)
-        settingsCard.addView(sizeBar)
+        root.addView(sizeLabel)
+        root.addView(sizeBar)
 
-        settingsCard.addView(makeSwitch("Voice on charger connect", PowerMonitorService.KEY_VOICE_CONNECT, true))
-        settingsCard.addView(makeSwitch("Voice on charger disconnect", PowerMonitorService.KEY_VOICE_DISCONNECT, true))
-        settingsCard.addView(makeSwitch("Show estimated time to full", PowerMonitorService.KEY_SHOW_ESTIMATE, true))
-        root.addView(settingsCard)
-
-        root.addView(sectionLabel("CONTROLS"))
-        root.addView(makeButton("Start / Restart Always-On Service", "#00A870") {
-            ContextCompat.startForegroundService(
-                this,
-                Intent(this, PowerMonitorService::class.java)
-            )
-            Toast.makeText(this, "ChargeGlow service active", Toast.LENGTH_SHORT).show()
-        })
-
-        root.addView(makeButton("Test Overlay & Voice Now", "#16242B") {
-            val testIntent = Intent(this, PowerMonitorService::class.java).apply {
-                action = PowerMonitorService.ACTION_TEST_OVERLAY
-            }
-            ContextCompat.startForegroundService(this, testIntent)
-        })
+        // Thumb-friendly full-row switches
+        root.addView(toggleRow("Voice on charger connect", PowerMonitorService.KEY_VOICE_CONNECT, true))
+        root.addView(toggleRow("Voice on charger disconnect", PowerMonitorService.KEY_VOICE_DISCONNECT, true))
+        root.addView(toggleRow("Show estimated time to full", PowerMonitorService.KEY_SHOW_ESTIMATE, true))
 
         scroll.addView(root)
         setContentView(scroll)
     }
 
-    override fun onResume() {
-        super.onResume()
-        updatePermissionTicks()
-    }
-
-    private fun updatePermissionTicks() {
-        val overlayOk = Settings.canDrawOverlays(this)
-        overlayRowStatus.text = if (overlayOk) "✓ Granted" else "Tap to grant"
-        overlayRowStatus.setTextColor(Color.parseColor(if (overlayOk) "#00F59B" else "#FFB74D"))
-
-        val notifOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-        } else true
-        notifRowStatus.text = if (notifOk) "✓ Granted" else "Tap to grant"
-        notifRowStatus.setTextColor(Color.parseColor(if (notifOk) "#00F59B" else "#FFB74D"))
-    }
-
-    private fun sectionLabel(text: String) = TextView(this).apply {
+    private fun sectionTitle(text: String) = TextView(this).apply {
         this.text = text
-        textSize = 12f
-        letterSpacing = 0.14f
+        textSize = 16f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        setTextColor(Color.parseColor("#6E8894"))
-        setPadding(4, 28, 0, 14)
-    }
-
-    private fun settingTitle(text: String) = TextView(this).apply {
-        this.text = text
-        textSize = 15f
         setTextColor(Color.WHITE)
-        setPadding(0, 0, 0, 8)
     }
 
-    private fun makeCard() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(40, 36, 40, 36)
-        background = GradientDrawable().apply {
-            setColor(Color.parseColor("#111A1E"))
-            cornerRadius = 32f
-            setStroke(2, Color.parseColor("#1F333B"))
-        }
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = 20 }
-    }
-
-    private fun permissionCard(title: String, statusView: TextView, onClick: () -> Unit): LinearLayout {
+    private fun actionRow(label: String, actionText: String, onClick: () -> Unit): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(40, 34, 40, 34)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#111A1E"))
-                cornerRadius = 28f
-                setStroke(2, Color.parseColor("#1F333B"))
-            }
+            setPadding(44, 40, 44, 40)
+            background = roundedBox("#111A1E", 28f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 18 }
+            ).apply { bottomMargin = 24 }
 
-            val label = TextView(context).apply {
-                text = title
-                textSize = 15f
+            val title = TextView(context).apply {
+                text = label
+                textSize = 16f
                 setTextColor(Color.WHITE)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            statusView.apply {
+            val badge = TextView(context).apply {
+                text = actionText
                 textSize = 14f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(Color.parseColor("#8FA3AD"))
             }
-            addView(label)
-            addView(statusView)
+            addView(title)
+            addView(badge)
             setOnClickListener { onClick() }
         }
     }
 
-    private fun makeSwitch(label: String, key: String, defaultValue: Boolean): Switch {
-        return Switch(this).apply {
-            text = label
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            isChecked = prefs.getBoolean(key, defaultValue)
-            setPadding(0, 26, 0, 10)
-            setOnCheckedChangeListener { _, isChecked ->
-                prefs.edit().putBoolean(key, isChecked).apply()
-            }
-        }
-    }
-
-    private fun makeButton(label: String, hexColor: String, onClick: () -> Unit): Button {
-        return Button(this).apply {
-            text = label
-            setTextColor(Color.WHITE)
-            isAllCaps = false
-            textSize = 16f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor(hexColor))
-                cornerRadius = 28f
-            }
+    private fun toggleRow(label: String, key: String, defaultValue: Boolean): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(44, 38, 44, 38)
+            background = roundedBox("#111A1E", 28f)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = 20 }
-            setPadding(32, 36, 32, 36)
+            ).apply { bottomMargin = 24 }
+
+            val text = TextView(context).apply {
+                this.text = label
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val toggle = Switch(context).apply {
+                isChecked = prefs.getBoolean(key, defaultValue)
+                setOnCheckedChangeListener { _, checked ->
+                    prefs.edit().putBoolean(key, checked).apply()
+                }
+            }
+            addView(text)
+            addView(toggle)
+            setOnClickListener { toggle.isChecked = !toggle.isChecked }
+        }
+    }
+
+    private fun makePrimaryButton(label: String, onClick: () -> Unit): Button {
+        return Button(this).apply {
+            text = label
+            textSize = 17f
+            isAllCaps = false
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(Color.parseColor("#04120C"))
+            background = roundedBox("#00E096", 32f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            setPadding(36, 48, 36, 48)
             setOnClickListener { onClick() }
         }
+    }
+
+    private fun roundedBox(hex: String, radius: Float) = GradientDrawable().apply {
+        setColor(Color.parseColor(hex))
+        cornerRadius = radius
     }
 }
