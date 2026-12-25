@@ -4,6 +4,7 @@ import android.app.*
 import android.content.*
 import android.graphics.PixelFormat
 import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.media.SoundPool
 import android.os.*
 import android.provider.Settings
@@ -29,26 +30,71 @@ class PowerMonitorService : Service() {
     private var overlayView: ChargingOverlayView? = null
     private var isOverlayVisible = false
 
+    // Battery full alert state
+    private var hasAlertedFull = false
+    private var isPluggedIn = false
+    private var fullAlertPlayer: MediaPlayer? = null
+    private var fullRepeatRemaining = 0
+
     private val dismissRunnable = Runnable { hideOverlayAnimated() }
+    private val nextFullRoundRunnable = Runnable { triggerFullBatteryRound() }
+    private val nextFullRepeatRunnable = Runnable { playNextFullRepeat() }
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val now = System.currentTimeMillis()
-            if (now - lastEventTime < 1000L) return
-            lastEventTime = now
-
             when (intent?.action) {
                 Intent.ACTION_POWER_CONNECTED -> {
+                    isPluggedIn = true
+                    val now = System.currentTimeMillis()
+                    if (now - lastEventTime < 1000L) return
+                    lastEventTime = now
                     if (prefs.getBoolean(KEY_VOICE_CONNECT, true)) {
                         playSound(isConnected = true)
                     }
                     mainHandler.post { showOverlay() }
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
+                    isPluggedIn = false
+                    cancelFullBatteryAlerts()
+                    hasAlertedFull = false
+                    val now = System.currentTimeMillis()
+                    if (now - lastEventTime < 1000L) return
+                    lastEventTime = now
                     if (prefs.getBoolean(KEY_VOICE_DISCONNECT, true)) {
                         playSound(isConnected = false)
                     }
                     mainHandler.post { hideOverlayImmediately() }
+                }
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                    val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+                    isPluggedIn = plugged ||
+                        status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                        status == BatteryManager.BATTERY_STATUS_FULL
+
+                    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                    val pct = if (scale > 0 && level >= 0) (level * 100) / scale else getBatteryPercent()
+
+                    val enabled = prefs.getBoolean(KEY_FULL_ALERT_ENABLED, true)
+                    val threshold = prefs.getInt(KEY_FULL_ALERT_THRESHOLD, 100).coerceIn(80, 100)
+
+                    if (!isPluggedIn) {
+                        if (hasAlertedFull) {
+                            cancelFullBatteryAlerts()
+                            hasAlertedFull = false
+                        }
+                        return
+                    }
+
+                    if (pct <= threshold - 2) {
+                        hasAlertedFull = false
+                    }
+
+                    if (enabled && isPluggedIn && pct >= threshold && !hasAlertedFull) {
+                        hasAlertedFull = true
+                        triggerFullBatteryRound()
+                    }
                 }
             }
         }
@@ -64,6 +110,7 @@ class PowerMonitorService : Service() {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
         }
         registerReceiver(powerReceiver, filter)
     }
@@ -96,6 +143,84 @@ class PowerMonitorService : Service() {
         } else if (!isConnected && disconnectedLoaded) {
             soundPool.play(disconnectedSoundId, 1f, 1f, 1, 0, 1f)
         }
+    }
+
+    private fun triggerFullBatteryRound() {
+        if (!isPluggedIn || !prefs.getBoolean(KEY_FULL_ALERT_ENABLED, true)) {
+            cancelFullBatteryAlerts()
+            return
+        }
+        mainHandler.removeCallbacks(nextFullRoundRunnable)
+        mainHandler.post { showOverlay() }
+        fullRepeatRemaining = 3
+        playNextFullRepeat()
+    }
+
+    private fun playNextFullRepeat() {
+        if (!isPluggedIn || fullRepeatRemaining <= 0) {
+            scheduleNextRoundIfContinuous()
+            return
+        }
+        fullRepeatRemaining -= 1
+        releaseFullAlertPlayer()
+
+        try {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA) // bypasses DND
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+
+            val afd = resources.openRawResourceFd(R.raw.battery_full) ?: return
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(attrs)
+                setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                afd.close()
+                setOnCompletionListener {
+                    releaseFullAlertPlayer()
+                    if (isPluggedIn && fullRepeatRemaining > 0) {
+                        mainHandler.postDelayed(nextFullRepeatRunnable, 1000L)
+                    } else {
+                        scheduleNextRoundIfContinuous()
+                    }
+                }
+                setOnErrorListener { _, _, _ ->
+                    releaseFullAlertPlayer()
+                    false
+                }
+                prepare()
+                start()
+            }
+            fullAlertPlayer = mp
+        } catch (_: Exception) {
+            releaseFullAlertPlayer()
+        }
+    }
+
+    private fun scheduleNextRoundIfContinuous() {
+        mainHandler.removeCallbacks(nextFullRoundRunnable)
+        val continuous = prefs.getBoolean(KEY_FULL_ALERT_CONTINUOUS, false)
+        val enabled = prefs.getBoolean(KEY_FULL_ALERT_ENABLED, true)
+        if (enabled && continuous && isPluggedIn) {
+            val intervalMin = prefs.getInt(KEY_FULL_ALERT_INTERVAL_MIN, 5).coerceIn(5, 15)
+            mainHandler.postDelayed(nextFullRoundRunnable, intervalMin * 60_000L)
+        }
+    }
+
+    private fun cancelFullBatteryAlerts() {
+        mainHandler.removeCallbacks(nextFullRoundRunnable)
+        mainHandler.removeCallbacks(nextFullRepeatRunnable)
+        fullRepeatRemaining = 0
+        releaseFullAlertPlayer()
+    }
+
+    private fun releaseFullAlertPlayer() {
+        fullAlertPlayer?.let {
+            try {
+                if (it.isPlaying) it.stop()
+                it.release()
+            } catch (_: Exception) { }
+        }
+        fullAlertPlayer = null
     }
 
     private fun showOverlay() {
@@ -232,16 +357,22 @@ class PowerMonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_TEST_OVERLAY) {
-            if (prefs.getBoolean(KEY_VOICE_CONNECT, true)) {
-                playSound(isConnected = true)
+        when (intent?.action) {
+            ACTION_TEST_OVERLAY -> {
+                if (prefs.getBoolean(KEY_VOICE_CONNECT, true)) {
+                    playSound(isConnected = true)
+                }
+                mainHandler.post { showOverlay() }
             }
-            mainHandler.post { showOverlay() }
+            ACTION_STOP_FULL_ALERT -> {
+                cancelFullBatteryAlerts()
+            }
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        cancelFullBatteryAlerts()
         hideOverlayImmediately()
         try {
             unregisterReceiver(powerReceiver)
@@ -254,11 +385,16 @@ class PowerMonitorService : Service() {
 
     companion object {
         const val ACTION_TEST_OVERLAY = "com.subelix.chargeglow.TEST_OVERLAY"
+        const val ACTION_STOP_FULL_ALERT = "com.subelix.chargeglow.STOP_FULL_ALERT"
         const val PREFS_NAME = "chargeglow_prefs"
         const val KEY_DURATION_SEC = "duration_sec"
         const val KEY_BATTERY_SCALE = "battery_scale"
         const val KEY_VOICE_CONNECT = "voice_connect"
         const val KEY_VOICE_DISCONNECT = "voice_disconnect"
         const val KEY_SHOW_ESTIMATE = "show_estimate"
+        const val KEY_FULL_ALERT_ENABLED = "full_alert_enabled"
+        const val KEY_FULL_ALERT_THRESHOLD = "full_alert_threshold"
+        const val KEY_FULL_ALERT_CONTINUOUS = "full_alert_continuous"
+        const val KEY_FULL_ALERT_INTERVAL_MIN = "full_alert_interval_min"
     }
 }
