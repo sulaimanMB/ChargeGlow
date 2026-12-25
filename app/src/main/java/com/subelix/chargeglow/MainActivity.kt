@@ -137,13 +137,13 @@ class MainActivity : AppCompatActivity() {
         val testBtn = makePrimaryButton("Test Charging Overlay") {
             if (allReady) {
                 ContextCompat.startForegroundService(
-                    this,
-                    Intent(this, PowerMonitorService::class.java).apply {
+                    this@MainActivity,
+                    Intent(this@MainActivity, PowerMonitorService::class.java).apply {
                         action = PowerMonitorService.ACTION_TEST_OVERLAY
                     }
                 )
             } else {
-                Toast.makeText(this, "Grant required permissions first", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Grant required permissions first", Toast.LENGTH_SHORT).show()
             }
         }
         root.addView(testBtn)
@@ -183,7 +183,7 @@ class MainActivity : AppCompatActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, 56)
+            setPadding(0, 0, 0, 48)
         }
         val backBtn = TextView(this).apply {
             text = "← Back"
@@ -204,11 +204,12 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(heading)
         root.addView(topBar)
 
+        // Overlay settings
         val durationLabel = sectionTitle("Overlay duration: ${prefs.getInt(PowerMonitorService.KEY_DURATION_SEC, 3)}s")
         val durationBar = SeekBar(this).apply {
             max = 8
             progress = (prefs.getInt(PowerMonitorService.KEY_DURATION_SEC, 3) - 2).coerceIn(0, 8)
-            setPadding(0, 24, 0, 48)
+            setPadding(0, 20, 0, 40)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     val sec = p + 2
@@ -226,7 +227,7 @@ class MainActivity : AppCompatActivity() {
         val sizeBar = SeekBar(this).apply {
             max = 60
             progress = (prefs.getInt(PowerMonitorService.KEY_BATTERY_SCALE, 105) - 60).coerceIn(0, 60)
-            setPadding(0, 24, 0, 56)
+            setPadding(0, 20, 0, 48)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     val pct = p + 60
@@ -243,6 +244,62 @@ class MainActivity : AppCompatActivity() {
         root.addView(toggleRow("Voice on charger connect", PowerMonitorService.KEY_VOICE_CONNECT, true))
         root.addView(toggleRow("Voice on charger disconnect", PowerMonitorService.KEY_VOICE_DISCONNECT, true))
         root.addView(toggleRow("Show estimated time to full", PowerMonitorService.KEY_SHOW_ESTIMATE, true))
+
+        // Battery Full Alert section
+        val fullHeader = TextView(this).apply {
+            text = "BATTERY FULL ALERT"
+            textSize = 12f
+            letterSpacing = 0.14f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(Color.parseColor("#6E8894"))
+            setPadding(4, 32, 0, 20)
+        }
+        root.addView(fullHeader)
+
+        root.addView(toggleRow("Battery full voice alert (3x)", PowerMonitorService.KEY_FULL_ALERT_ENABLED, true))
+
+        val thresholdLabel = sectionTitle("Alert threshold: ${prefs.getInt(PowerMonitorService.KEY_FULL_ALERT_THRESHOLD, 100)}%")
+        val thresholdBar = SeekBar(this).apply {
+            max = 20 // 80%..100%
+            progress = (prefs.getInt(PowerMonitorService.KEY_FULL_ALERT_THRESHOLD, 100) - 80).coerceIn(0, 20)
+            setPadding(0, 20, 0, 40)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val pct = p + 80
+                    thresholdLabel.text = "Alert threshold: $pct%"
+                    prefs.edit().putInt(PowerMonitorService.KEY_FULL_ALERT_THRESHOLD, pct).apply()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        root.addView(thresholdLabel)
+        root.addView(thresholdBar)
+
+        root.addView(toggleRow("Repeat reminder if still plugged in", PowerMonitorService.KEY_FULL_ALERT_CONTINUOUS, false))
+
+        val currentInterval = prefs.getInt(PowerMonitorService.KEY_FULL_ALERT_INTERVAL_MIN, 5).coerceIn(5, 15)
+        val intervalLabel = sectionTitle("Repeat interval: ${currentInterval} min")
+        val intervalBar = SeekBar(this).apply {
+            max = 2 // 0 = 5m, 1 = 10m, 2 = 15m
+            progress = when {
+                currentInterval <= 5 -> 0
+                currentInterval <= 10 -> 1
+                else -> 2
+            }
+            setPadding(0, 20, 0, 40)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    val mins = (p + 1) * 5
+                    intervalLabel.text = "Repeat interval: $mins min"
+                    prefs.edit().putInt(PowerMonitorService.KEY_FULL_ALERT_INTERVAL_MIN, mins).apply()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        root.addView(intervalLabel)
+        root.addView(intervalBar)
 
         scroll.addView(root)
         setContentView(scroll)
