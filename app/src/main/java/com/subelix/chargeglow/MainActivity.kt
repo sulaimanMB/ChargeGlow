@@ -1,6 +1,7 @@
 package com.subelix.chargeglow
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -10,6 +11,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.*
@@ -47,6 +49,54 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun openAutostartSettings() {
+        val manufacturer = Build.MANUFACTURER.lowercase()
+        val intent = Intent()
+        try {
+            when {
+                manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || manufacturer.contains("poco") -> {
+                    intent.component = ComponentName(
+                        "com.miui.securitycenter",
+                        "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                    )
+                }
+                manufacturer.contains("oppo") || manufacturer.contains("realme") -> {
+                    intent.component = ComponentName(
+                        "com.coloros.safecenter",
+                        "com.coloros.safecenter.permission.startup.StartupAppListActivity"
+                    )
+                }
+                manufacturer.contains("vivo") -> {
+                    intent.component = ComponentName(
+                        "com.vivo.permissionmanager",
+                        "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"
+                    )
+                }
+                manufacturer.contains("tecno") || manufacturer.contains("infinix") || manufacturer.contains("itel") -> {
+                    intent.component = ComponentName(
+                        "com.transsion.phonemaster",
+                        "com.cyin.himgr.autostart.AutoStartActivity"
+                    )
+                }
+                else -> {
+                    intent.action = Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                    intent.data = Uri.parse("package:$packageName")
+                }
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+            val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(fallback)
+        }
+    }
+
     private fun renderHome() {
         showingSettings = false
         val overlayOk = Settings.canDrawOverlays(this)
@@ -54,7 +104,8 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED
         } else true
-        val allReady = overlayOk && notifOk
+        val batteryOk = isIgnoringBatteryOptimizations()
+        val allReady = overlayOk && notifOk && batteryOk
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -104,12 +155,12 @@ class MainActivity : AppCompatActivity() {
             text = if (allReady) {
                 "Always-on charging overlay is ready"
             } else {
-                "Grant the missing permission below"
+                "Grant the missing permissions below"
             }
             textSize = 16f
             setTextColor(Color.parseColor("#8FA3AD"))
             gravity = Gravity.CENTER
-            setPadding(0, 16, 0, 56)
+            setPadding(0, 16, 0, 48)
         }
         hero.addView(statusTitle)
         hero.addView(statusSub)
@@ -131,11 +182,25 @@ class MainActivity : AppCompatActivity() {
                 }
             })
         }
+        if (!batteryOk) {
+            hero.addView(actionRow("Unrestricted Battery", "Tap to allow") {
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                } catch (_: Exception) {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+            })
+        }
 
         root.addView(hero)
 
         val testBtn = makePrimaryButton("Test Charging Overlay") {
-            if (allReady) {
+            if (overlayOk && notifOk) {
                 ContextCompat.startForegroundService(
                     this@MainActivity,
                     Intent(this@MainActivity, PowerMonitorService::class.java).apply {
@@ -260,7 +325,7 @@ class MainActivity : AppCompatActivity() {
 
         val thresholdLabel = sectionTitle("Alert threshold: ${prefs.getInt(PowerMonitorService.KEY_FULL_ALERT_THRESHOLD, 100)}%")
         val thresholdBar = SeekBar(this).apply {
-            max = 20 // 80%..100%
+            max = 20
             progress = (prefs.getInt(PowerMonitorService.KEY_FULL_ALERT_THRESHOLD, 100) - 80).coerceIn(0, 20)
             setPadding(0, 20, 0, 40)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -281,13 +346,13 @@ class MainActivity : AppCompatActivity() {
         val currentInterval = prefs.getInt(PowerMonitorService.KEY_FULL_ALERT_INTERVAL_MIN, 5).coerceIn(5, 15)
         val intervalLabel = sectionTitle("Repeat interval: ${currentInterval} min")
         val intervalBar = SeekBar(this).apply {
-            max = 2 // 0 = 5m, 1 = 10m, 2 = 15m
+            max = 2
             progress = when {
                 currentInterval <= 5 -> 0
                 currentInterval <= 10 -> 1
                 else -> 2
             }
-            setPadding(0, 20, 0, 40)
+            setPadding(0, 20, 0, 48)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
                     val mins = (p + 1) * 5
@@ -300,6 +365,28 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(intervalLabel)
         root.addView(intervalBar)
+
+        // Keep-alive / Autostart section
+        val keepAliveHeader = TextView(this).apply {
+            text = "KEEP ALIVE (HYPEROS / MIUI)"
+            textSize = 12f
+            letterSpacing = 0.14f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(Color.parseColor("#6E8894"))
+            setPadding(4, 16, 0, 20)
+        }
+        root.addView(keepAliveHeader)
+
+        root.addView(actionRow("Open Autostart Settings", "Open") {
+            openAutostartSettings()
+        })
+        root.addView(actionRow("Battery Saver → No restrictions", "Open") {
+            startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+            )
+        })
 
         scroll.addView(root)
         setContentView(scroll)
