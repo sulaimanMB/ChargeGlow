@@ -30,7 +30,6 @@ class PowerMonitorService : Service() {
     private var overlayView: ChargingOverlayView? = null
     private var isOverlayVisible = false
 
-    // Battery full alert state
     private var hasAlertedFull = false
     private var isPluggedIn = false
     private var fullAlertPlayer: MediaPlayer? = null
@@ -115,9 +114,27 @@ class PowerMonitorService : Service() {
         registerReceiver(powerReceiver, filter)
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Schedule an immediate restart if the user clears Recents
+        val restartIntent = Intent(applicationContext, PowerMonitorService::class.java)
+        val pendingIntent = PendingIntent.getService(
+            applicationContext,
+            2026,
+            restartIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val alarmManager = getSystemService(ALARM_SERVICE) as AlarmManager
+        alarmManager.set(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            SystemClock.elapsedRealtime() + 1000L,
+            pendingIntent
+        )
+        super.onTaskRemoved(rootIntent)
+    }
+
     private fun initSoundPool() {
         val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA) // talks even in DND mode
+            .setUsage(AudioAttributes.USAGE_MEDIA)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
@@ -166,7 +183,7 @@ class PowerMonitorService : Service() {
 
         try {
             val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA) // bypasses DND
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
 
