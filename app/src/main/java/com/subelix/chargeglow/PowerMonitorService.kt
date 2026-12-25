@@ -24,6 +24,7 @@ class PowerMonitorService : Service() {
     private var lastEventTime = 0L
 
     private lateinit var windowManager: WindowManager
+    private lateinit var prefs: SharedPreferences
     private val mainHandler = Handler(Looper.getMainLooper())
     private var overlayView: ChargingOverlayView? = null
     private var isOverlayVisible = false
@@ -38,11 +39,15 @@ class PowerMonitorService : Service() {
 
             when (intent?.action) {
                 Intent.ACTION_POWER_CONNECTED -> {
-                    playSound(isConnected = true)
+                    if (prefs.getBoolean(KEY_VOICE_CONNECT, true)) {
+                        playSound(isConnected = true)
+                    }
                     mainHandler.post { showOverlay() }
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
-                    playSound(isConnected = false)
+                    if (prefs.getBoolean(KEY_VOICE_DISCONNECT, true)) {
+                        playSound(isConnected = false)
+                    }
                     mainHandler.post { hideOverlayImmediately() }
                 }
             }
@@ -52,6 +57,7 @@ class PowerMonitorService : Service() {
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         initSoundPool()
         startForegroundNotification()
 
@@ -64,7 +70,7 @@ class PowerMonitorService : Service() {
 
     private fun initSoundPool() {
         val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            .setUsage(AudioAttributes.USAGE_MEDIA) // talks even in DND mode
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
 
@@ -97,12 +103,18 @@ class PowerMonitorService : Service() {
         mainHandler.removeCallbacks(dismissRunnable)
         hideOverlayImmediately()
 
+        val durationSec = prefs.getInt(KEY_DURATION_SEC, 3).coerceIn(2, 10)
+        val scalePercent = prefs.getInt(KEY_BATTERY_SCALE, 105).coerceIn(60, 120)
+        val showEst = prefs.getBoolean(KEY_SHOW_ESTIMATE, true)
+
         val view = ChargingOverlayView(this).apply {
+            sizeScale = scalePercent / 100f
+            showEstimate = showEst
             batteryPercent = getBatteryPercent()
             estimatedText = estimateTimeToFull(batteryPercent)
             alpha = 0f
-            scaleX = 0.84f
-            scaleY = 0.84f
+            scaleX = 0.88f
+            scaleY = 0.88f
         }
 
         @Suppress("DEPRECATION")
@@ -131,10 +143,9 @@ class PowerMonitorService : Service() {
                 .scaleX(1f)
                 .scaleY(1f)
                 .setDuration(350L)
-                .setInterpolator(OvershootInterpolator(1.08f))
+                .setInterpolator(OvershootInterpolator(1.06f))
                 .start()
 
-            // Re-sample time-to-full after 1.2s once fast-charge current stabilizes
             mainHandler.postDelayed({
                 if (isOverlayVisible) {
                     val pct = getBatteryPercent()
@@ -143,7 +154,8 @@ class PowerMonitorService : Service() {
                 }
             }, 1200L)
 
-            mainHandler.postDelayed(dismissRunnable, 2650L)
+            val showMs = (durationSec * 1000L - 350L).coerceAtLeast(1000L)
+            mainHandler.postDelayed(dismissRunnable, showMs)
         } catch (_: Exception) {
             overlayView = null
             isOverlayVisible = false
@@ -221,7 +233,9 @@ class PowerMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_TEST_OVERLAY) {
-            playSound(isConnected = true)
+            if (prefs.getBoolean(KEY_VOICE_CONNECT, true)) {
+                playSound(isConnected = true)
+            }
             mainHandler.post { showOverlay() }
         }
         return START_STICKY
@@ -240,5 +254,11 @@ class PowerMonitorService : Service() {
 
     companion object {
         const val ACTION_TEST_OVERLAY = "com.subelix.chargeglow.TEST_OVERLAY"
+        const val PREFS_NAME = "chargeglow_prefs"
+        const val KEY_DURATION_SEC = "duration_sec"
+        const val KEY_BATTERY_SCALE = "battery_scale"
+        const val KEY_VOICE_CONNECT = "voice_connect"
+        const val KEY_VOICE_DISCONNECT = "voice_disconnect"
+        const val KEY_SHOW_ESTIMATE = "show_estimate"
     }
 }
