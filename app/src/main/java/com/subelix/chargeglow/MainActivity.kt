@@ -62,7 +62,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(64, 72, 64, 72)
         }
 
-        // Top bar: App name + subtle Settings button
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -86,7 +85,6 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(settingsBtn)
         root.addView(topBar)
 
-        // Hero Status (largest element = clear hierarchy)
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -116,7 +114,6 @@ class MainActivity : AppCompatActivity() {
         hero.addView(statusTitle)
         hero.addView(statusSub)
 
-        // Show permission action rows ONLY if missing (keeps home screen clean)
         if (!overlayOk) {
             hero.addView(actionRow("Display Over Other Apps", "Tap to grant") {
                 startActivity(
@@ -137,7 +134,6 @@ class MainActivity : AppCompatActivity() {
 
         root.addView(hero)
 
-        // Single primary accent button + one quiet secondary action
         val testBtn = makePrimaryButton("Test Charging Overlay") {
             if (allReady) {
                 ContextCompat.startForegroundService(
@@ -160,10 +156,10 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 36, 0, 12)
             setOnClickListener {
                 ContextCompat.startForegroundService(
-                    this,
-                    Intent(this, PowerMonitorService::class.java)
+                    this@MainActivity,
+                    Intent(this@MainActivity, PowerMonitorService::class.java)
                 )
-                Toast.makeText(context, "Service restarted", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Service restarted", Toast.LENGTH_SHORT).show()
             }
         }
         root.addView(restartBtn)
@@ -184,7 +180,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(64, 72, 64, 80)
         }
 
-        // Top bar with Back button
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -209,7 +204,6 @@ class MainActivity : AppCompatActivity() {
         topBar.addView(heading)
         root.addView(topBar)
 
-        // Duration Slider
         val durationLabel = sectionTitle("Overlay duration: ${prefs.getInt(PowerMonitorService.KEY_DURATION_SEC, 3)}s")
         val durationBar = SeekBar(this).apply {
             max = 8
@@ -228,7 +222,6 @@ class MainActivity : AppCompatActivity() {
         root.addView(durationLabel)
         root.addView(durationBar)
 
-        // Battery Size Slider
         val sizeLabel = sectionTitle("Battery size: ${prefs.getInt(PowerMonitorService.KEY_BATTERY_SCALE, 105)}%")
         val sizeBar = SeekBar(this).apply {
             max = 60
@@ -247,7 +240,6 @@ class MainActivity : AppCompatActivity() {
         root.addView(sizeLabel)
         root.addView(sizeBar)
 
-        // Thumb-friendly full-row switches
         root.addView(toggleRow("Voice on charger connect", PowerMonitorService.KEY_VOICE_CONNECT, true))
         root.addView(toggleRow("Voice on charger disconnect", PowerMonitorService.KEY_VOICE_DISCONNECT, true))
         root.addView(toggleRow("Show estimated time to full", PowerMonitorService.KEY_SHOW_ESTIMATE, true))
