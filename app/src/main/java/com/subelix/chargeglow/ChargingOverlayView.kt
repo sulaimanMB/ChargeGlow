@@ -42,7 +42,7 @@ class ChargingOverlayView(context: Context) : View(context) {
     private var animator: ValueAnimator? = null
 
     private val bgDimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#C805090B")
+        color = Color.parseColor("#E605100F")
     }
     private val shellPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -59,7 +59,7 @@ class ChargingOverlayView(context: Context) : View(context) {
         color = Color.parseColor("#AAFFFFFF")
     }
     private val liquidBackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#6600C9FF")
+        color = Color.parseColor("#6619C8F0")
     }
     private val liquidFrontPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bubblePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -69,7 +69,7 @@ class ChargingOverlayView(context: Context) : View(context) {
         style = Paint.Style.STROKE
         strokeWidth = 22f
         strokeJoin = Paint.Join.ROUND
-        color = Color.parseColor("#6600F59B")
+        color = Color.parseColor("#662BF0A6")
     }
     private val boltPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -81,7 +81,7 @@ class ChargingOverlayView(context: Context) : View(context) {
     }
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#2A00F59B")
+        color = Color.parseColor("#2A2BF0A6")
     }
     private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#7CEFD0")
@@ -132,7 +132,10 @@ class ChargingOverlayView(context: Context) : View(context) {
         val batH = h * 0.52f * sizeScale
         batteryRect.set(cx - batW / 2f, cy - batH / 2f - 40f, cx + batW / 2f, cy + batH / 2f - 40f)
 
-        badgeRect.set(cx - 140f, batteryRect.top - 125f, cx + 140f, batteryRect.top - 62f)
+        labelPaint.textSize = w * 0.030f
+        percentPaint.textSize = w * 0.12f
+        subPaint.textSize = w * 0.042f
+        badgeRect.set(cx - w * 0.22f, batteryRect.top - w * 0.13f, cx + w * 0.22f, batteryRect.top - w * 0.06f)
 
         clipPath.reset()
         clipPath.addRoundRect(batteryRect, 54f, 54f, Path.Direction.CW)
@@ -140,14 +143,14 @@ class ChargingOverlayView(context: Context) : View(context) {
         liquidFrontPaint.shader = LinearGradient(
             batteryRect.left, batteryRect.bottom,
             batteryRect.right, batteryRect.top,
-            Color.parseColor("#00D1FF"),
-            Color.parseColor("#00F59B"),
+            Color.parseColor("#19C8F0"),
+            Color.parseColor("#2BF0A6"),
             Shader.TileMode.CLAMP
         )
 
         glowPaint.shader = RadialGradient(
             cx, batteryRect.centerY(), batW * 1.35f,
-            intArrayOf(Color.parseColor("#5500F59B"), Color.TRANSPARENT),
+            intArrayOf(Color.parseColor("#552BF0A6"), Color.TRANSPARENT),
             floatArrayOf(0f, 1f),
             Shader.TileMode.CLAMP
         )
@@ -202,7 +205,7 @@ class ChargingOverlayView(context: Context) : View(context) {
 
         val rippleRadius = batteryRect.width() * (0.65f + rippleProgress * 0.9f)
         val rippleAlpha = ((1f - rippleProgress) * 120).toInt().coerceIn(0, 255)
-        ripplePaint.color = Color.argb(rippleAlpha, 0, 245, 155)
+        ripplePaint.color = Color.argb(rippleAlpha, 43, 240, 166)
         canvas.drawCircle(cx, bcy, rippleRadius, ripplePaint)
 
         val glowScale = 0.94f + 0.12f * sin(pulsePhase.toDouble()).toFloat()
@@ -213,7 +216,7 @@ class ChargingOverlayView(context: Context) : View(context) {
 
         canvas.drawRoundRect(badgeRect, 32f, 32f, badgePaint)
         val badgeTextY = badgeRect.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
-        canvas.drawText("BATTERY", cx, badgeTextY, labelPaint)
+        canvas.drawText(if (batteryPercent >= 100) "FULLY CHARGED" else "CHARGING", cx, badgeTextY, labelPaint)
 
         canvas.save()
         canvas.clipPath(clipPath)
@@ -252,11 +255,9 @@ class ChargingOverlayView(context: Context) : View(context) {
         canvas.drawPath(boltPath, boltPaint)
         canvas.restore()
 
-        canvas.drawText("$batteryPercent%", cx, batteryRect.bottom + 128f, percentPaint)
-        if (showEstimate) {
-            canvas.drawText(estimatedText, cx, batteryRect.bottom + 186f, subPaint)
-        } else {
-            canvas.drawText("Charging", cx, batteryRect.bottom + 186f, subPaint)
+        canvas.drawText("$batteryPercent%", cx, batteryRect.bottom + width * 0.14f, percentPaint)
+        if (showEstimate && batteryPercent < 100) {
+            canvas.drawText(estimatedText, cx, batteryRect.bottom + width * 0.21f, subPaint)
         }
     }
 
