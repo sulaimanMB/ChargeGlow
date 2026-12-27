@@ -50,6 +50,9 @@ class PowerMonitorService : Service() {
                     if (prefs.getBoolean(KEY_VOICE_CONNECT, true)) {
                         playSound(isConnected = true)
                     }
+                    if (prefs.getBoolean(KEY_VIBE_CONNECT, true)) {
+                        vibrate(longArrayOf(0, 250))
+                    }
                     mainHandler.post { showOverlay() }
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
@@ -61,6 +64,9 @@ class PowerMonitorService : Service() {
                     lastEventTime = now
                     if (prefs.getBoolean(KEY_VOICE_DISCONNECT, true)) {
                         playSound(isConnected = false)
+                    }
+                    if (prefs.getBoolean(KEY_VIBE_DISCONNECT, true)) {
+                        vibrate(longArrayOf(0, 150, 120, 150))
                     }
                     mainHandler.post { hideOverlayImmediately() }
                 }
@@ -75,7 +81,7 @@ class PowerMonitorService : Service() {
                     val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
                     val pct = if (scale > 0 && level >= 0) (level * 100) / scale else getBatteryPercent()
 
-                    val enabled = prefs.getBoolean(KEY_FULL_ALERT_ENABLED, true)
+                    val enabled = isFullAlertOn()
                     val threshold = prefs.getInt(KEY_FULL_ALERT_THRESHOLD, 100).coerceIn(80, 100)
 
                     if (!isPluggedIn) {
@@ -116,7 +122,7 @@ class PowerMonitorService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val restartIntent = Intent(applicationContext, PowerMonitorService::class.java)
-        val pendingIntent = PendingIntent.getService(
+        val pendingIntent = PendingIntent.getForegroundService(
             applicationContext,
             2026,
             restartIntent,
@@ -161,14 +167,35 @@ class PowerMonitorService : Service() {
         }
     }
 
+    private fun isFullAlertOn(): Boolean =
+        prefs.getBoolean(KEY_FULL_ALERT_ENABLED, true) || prefs.getBoolean(KEY_VIBE_FULL, true)
+
+    @Suppress("DEPRECATION")
+    private fun vibrate(pattern: LongArray) {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (getSystemService(VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        } else {
+            getSystemService(VIBRATOR_SERVICE) as Vibrator
+        }
+        if (!vibrator.hasVibrator()) return
+        // Alarm usage lets the buzz through while the app is in the background
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .build()
+        vibrator.vibrate(VibrationEffect.createWaveform(pattern, -1), attributes)
+    }
+
     private fun triggerFullBatteryRound() {
-        if (!isPluggedIn || !prefs.getBoolean(KEY_FULL_ALERT_ENABLED, true)) {
+        if (!isPluggedIn || !isFullAlertOn()) {
             cancelFullBatteryAlerts()
             return
         }
         mainHandler.removeCallbacks(nextFullRoundRunnable)
         mainHandler.post { showOverlay() }
-        fullRepeatRemaining = 3
+        if (prefs.getBoolean(KEY_VIBE_FULL, true)) {
+            vibrate(longArrayOf(0, 500, 250, 500, 250, 500))
+        }
+        fullRepeatRemaining = if (prefs.getBoolean(KEY_FULL_ALERT_ENABLED, true)) 3 else 0
         playNextFullRepeat()
     }
 
@@ -215,7 +242,7 @@ class PowerMonitorService : Service() {
     private fun scheduleNextRoundIfContinuous() {
         mainHandler.removeCallbacks(nextFullRoundRunnable)
         val continuous = prefs.getBoolean(KEY_FULL_ALERT_CONTINUOUS, false)
-        val enabled = prefs.getBoolean(KEY_FULL_ALERT_ENABLED, true)
+        val enabled = isFullAlertOn()
         if (enabled && continuous && isPluggedIn) {
             val intervalMin = prefs.getInt(KEY_FULL_ALERT_INTERVAL_MIN, 5).coerceIn(5, 15)
             mainHandler.postDelayed(nextFullRoundRunnable, intervalMin * 60_000L)
@@ -335,6 +362,13 @@ class PowerMonitorService : Service() {
     private fun estimateTimeToFull(percent: Int): String {
         if (percent >= 100) return "Fully charged"
         val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val ms = bm.computeChargeTimeRemaining()
+            if (ms > 0) {
+                val left = (ms / 60_000L).toInt().coerceAtLeast(1)
+                return if (left >= 60) "~${left / 60}h ${left % 60}m to full" else "~${left}m to full"
+            }
+        }
         val rawCurrent = abs(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW))
         if (rawCurrent == 0) return "Calculating..."
 
@@ -378,6 +412,9 @@ class PowerMonitorService : Service() {
                 if (prefs.getBoolean(KEY_VOICE_CONNECT, true)) {
                     playSound(isConnected = true)
                 }
+                if (prefs.getBoolean(KEY_VIBE_CONNECT, true)) {
+                    vibrate(longArrayOf(0, 250))
+                }
                 mainHandler.post { showOverlay() }
             }
             ACTION_STOP_FULL_ALERT -> {
@@ -407,6 +444,9 @@ class PowerMonitorService : Service() {
         const val KEY_BATTERY_SCALE = "battery_scale"
         const val KEY_VOICE_CONNECT = "voice_connect"
         const val KEY_VOICE_DISCONNECT = "voice_disconnect"
+        const val KEY_VIBE_CONNECT = "vibe_connect"
+        const val KEY_VIBE_DISCONNECT = "vibe_disconnect"
+        const val KEY_VIBE_FULL = "vibe_full"
         const val KEY_SHOW_ESTIMATE = "show_estimate"
         const val KEY_FULL_ALERT_ENABLED = "full_alert_enabled"
         const val KEY_FULL_ALERT_THRESHOLD = "full_alert_threshold"
